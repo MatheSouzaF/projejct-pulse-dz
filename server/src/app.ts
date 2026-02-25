@@ -2,6 +2,8 @@ import express from "express";
 import cors from "cors";
 import { authRoutes } from "./routes/auth.routes.js";
 import { hoursRoutes } from "./routes/hours.routes.js";
+import { setupRoutes } from "./routes/setup.routes.js";
+import { adminRoutes } from "./routes/admin.routes.js";
 
 export const app = express();
 
@@ -47,3 +49,5 @@ app.get("/health", (_request, response) => {
 
 app.use("/auth", authRoutes);
 app.use("/hours", hoursRoutes);
+app.use("/setup", setupRoutes);
+app.use("/admin", adminRoutes);

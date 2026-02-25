@@ -1,7 +1,7 @@
 const API_BASE_URL = import.meta.env.VITE_API_URL ?? "/api";
 
 type RequestOptions = {
-  method?: "GET" | "POST" | "PUT";
+  method?: "GET" | "POST" | "PUT" | "DELETE";
   token?: string;
   body?: unknown;
 };
@@ -57,5 +57,35 @@ export async function refreshSession<TUser>(
   return apiRequest<RefreshResponse<TUser>>("/auth/refresh", {
     method: "POST",
     body: { refreshToken },
+  });
+}
+
+// Projects — Employee
+export async function fetchProjects(token: string) {
+  return apiRequest<{ id: string; name: string }[]>("/hours/projects", { token });
+}
+
+// Projects — Admin
+export async function fetchAdminProjects(token: string) {
+  return apiRequest<{ id: string; name: string; scopeHours: number; createdAt: string }[]>(
+    "/admin/projects",
+    { token },
+  );
+}
+
+export async function createAdminProject(
+  token: string,
+  data: { name: string; scopeHours: number },
+) {
+  return apiRequest<{ id: string; name: string; scopeHours: number }>(
+    "/admin/projects",
+    { method: "POST", token, body: data },
+  );
+}
+
+export async function deleteAdminProject(token: string, projectId: string) {
+  return apiRequest<{ message: string }>(`/admin/projects/${projectId}`, {
+    method: "DELETE",
+    token,
   });
 }

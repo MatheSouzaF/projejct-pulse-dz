@@ -1,27 +1,39 @@
+import { LogOut } from "lucide-react";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
+
 type UserSessionProps = {
   name: string;
   onLogout: () => void;
 };
 
-const normalizeName = (name: string) => {
-  const trimmed = name.trim();
-
-  if (!trimmed) {
-    return "Usuário";
-  }
-
-  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+const getInitials = (name: string) => {
+  const parts = name.trim().split(/\s+/);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 };
 
 export function UserSession({ name, onLogout }: UserSessionProps) {
-  const displayName = normalizeName(name);
+  const initials = getInitials(name || "U");
+  const displayName = name.trim() || "Usuário";
 
   return (
-    <section className="card session-card">
-      <h2>Board do {displayName}</h2>
-      <button type="button" onClick={onLogout}>
-        Logout
-      </button>
-    </section>
+    <header className="sticky top-0 z-40 w-full border-b bg-background/95 backdrop-blur supports-backdrop-filter:bg-background/60">
+      <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4">
+        <span className="font-semibold tracking-tight">WorkMeter</span>
+        <div className="flex items-center gap-3">
+          <Avatar className="h-8 w-8">
+            <AvatarFallback className="text-xs">{initials}</AvatarFallback>
+          </Avatar>
+          <span className="hidden text-sm text-muted-foreground sm:block">
+            {displayName}
+          </span>
+          <Button variant="ghost" size="sm" onClick={onLogout}>
+            <LogOut className="h-4 w-4" />
+            <span className="hidden sm:inline">Sair</span>
+          </Button>
+        </div>
+      </div>
+    </header>
   );
 }

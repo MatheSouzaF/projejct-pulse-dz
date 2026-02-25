@@ -1,9 +1,12 @@
 import type { Request } from "express";
 
+export type UserRole = "SUPER_ADMIN" | "EMPLOYEE";
+
 export type AuthTokenPayload = {
   sub: string;
   email: string;
   name: string;
+  role: UserRole;
 };
 
 export type RefreshTokenPayload = {

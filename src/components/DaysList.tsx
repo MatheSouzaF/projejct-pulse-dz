@@ -1,31 +1,76 @@
 import { useEffect, useMemo, useState } from "react";
 import { DayEntry } from "./DayEntry";
-import type { CalculationModel, DayEntry as DayEntryType } from "../types";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import type { CalculationModel, DayEntry as DayEntryType, Project } from "../types";
 import { STANDARD_MODEL_ID } from "./CalculationSettings";
 
 type DaysListProps = {
   days: DayEntryType[];
+  projects: Project[];
   calculationModels: CalculationModel[];
   dayValuesById: Record<string, number>;
+  showDayValues?: boolean;
+  showModel?: boolean;
+  disableAdding?: boolean;
+  selectedMonth?: string;
   onEditDay: (entry: DayEntryType) => void;
   onRemoveDay: (id: string) => void;
   onAddDay: (entry: Omit<DayEntryType, "id">) => void;
 };
 
-type DayFormState = Omit<DayEntryType, "id">;
+type DayFormState = {
+  date: string;
+  startTime: string;
+  endTime: string;
+  projectId: string;
+  calculationModelId: string;
+};
 
 const createEmptyForm = (): DayFormState => ({
   date: "",
   startTime: "",
   endTime: "",
-  projectWorked: "",
+  projectId: "",
   calculationModelId: "",
 });
 
+const getMonthRange = (month: string): { min: string; max: string } | null => {
+  if (!month || !/^\d{4}-\d{2}$/.test(month)) return null;
+  const [year, monthNum] = month.split("-").map(Number);
+  const lastDay = new Date(Date.UTC(year, monthNum, 0)).getUTCDate();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return {
+    min: `${year}-${pad(monthNum)}-01`,
+    max: `${year}-${pad(monthNum)}-${pad(lastDay)}`,
+  };
+};
+
+const getDefaultDate = (selectedMonth?: string): string => {
+  if (!selectedMonth) return "";
+  const range = getMonthRange(selectedMonth);
+  if (!range) return "";
+  const today = new Date().toISOString().split("T")[0];
+  return today >= range.min && today <= range.max ? today : range.min;
+};
+
 export function DaysList({
   days,
+  projects,
   calculationModels,
   dayValuesById,
+  showDayValues = true,
+  showModel = true,
+  disableAdding = false,
+  selectedMonth,
   onEditDay,
   onRemoveDay,
   onAddDay,
@@ -33,6 +78,9 @@ export function DaysList({
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formState, setFormState] = useState<DayFormState>(createEmptyForm());
+  const [dateError, setDateError] = useState("");
+
+  const monthRange = selectedMonth ? getMonthRange(selectedMonth) : null;
 
   const editingEntry = useMemo(
     () => days.find((entry) => entry.id === editingId) ?? null,
@@ -40,16 +88,11 @@ export function DaysList({
   );
 
   useEffect(() => {
-    if (!isModalOpen || calculationModels.length === 0) {
-      return;
-    }
-
+    if (!isModalOpen || calculationModels.length === 0) return;
     const validModelIds = new Set(calculationModels.map((model) => model.id));
     const fallbackModelId = calculationModels[0].id;
-
     setFormState((current) =>
-      current.calculationModelId &&
-      validModelIds.has(current.calculationModelId)
+      current.calculationModelId && validModelIds.has(current.calculationModelId)
         ? current
         : { ...current, calculationModelId: fallbackModelId },
     );
@@ -57,8 +100,10 @@ export function DaysList({
 
   const openCreateModal = () => {
     setEditingId(null);
+    setDateError("");
     setFormState({
       ...createEmptyForm(),
+      date: getDefaultDate(selectedMonth),
       calculationModelId: calculationModels[0]?.id ?? "",
     });
     setIsModalOpen(true);
@@ -66,19 +111,14 @@ export function DaysList({
 
   const openEditModal = (id: string) => {
     const entry = days.find((item) => item.id === id);
-
-    if (!entry) {
-      return;
-    }
-
+    if (!entry) return;
     setEditingId(entry.id);
     setFormState({
       date: entry.date,
       startTime: entry.startTime,
       endTime: entry.endTime,
-      projectWorked: entry.projectWorked,
-      calculationModelId:
-        entry.calculationModelId || calculationModels[0]?.id || "",
+      projectId: entry.projectId,
+      calculationModelId: entry.calculationModelId || calculationModels[0]?.id || "",
     });
     setIsModalOpen(true);
   };
@@ -86,39 +126,42 @@ export function DaysList({
   const closeModal = () => {
     setIsModalOpen(false);
     setEditingId(null);
+    setDateError("");
   };
 
   const handleSave = () => {
     const validModelIds = new Set(calculationModels.map((model) => model.id));
     const fallbackModelId = calculationModels[0]?.id ?? "";
     const resolvedModelId =
-      formState.calculationModelId &&
-      validModelIds.has(formState.calculationModelId)
+      formState.calculationModelId && validModelIds.has(formState.calculationModelId)
         ? formState.calculationModelId
         : fallbackModelId;
 
-    if (
-      !formState.date ||
-      !formState.startTime ||
-      !formState.endTime ||
-      !formState.projectWorked.trim() ||
-      !resolvedModelId
-    ) {
+    if (!formState.date || !formState.startTime || !formState.endTime || !resolvedModelId) {
       return;
     }
+
+    if (monthRange && (formState.date < monthRange.min || formState.date > monthRange.max)) {
+      setDateError(`A data deve estar dentro do mês de referência (${monthRange.min} a ${monthRange.max}).`);
+      return;
+    }
+
+    setDateError("");
+
+    const projectName = projects.find((p) => p.id === formState.projectId)?.name ?? "";
 
     if (editingEntry) {
       onEditDay({
         ...editingEntry,
         ...formState,
         calculationModelId: resolvedModelId,
-        projectWorked: formState.projectWorked.trim(),
+        projectName,
       });
     } else {
       onAddDay({
         ...formState,
         calculationModelId: resolvedModelId,
-        projectWorked: formState.projectWorked.trim(),
+        projectName,
       });
     }
 
@@ -126,129 +169,142 @@ export function DaysList({
   };
 
   return (
-    <section className="card">
-      <div className="section-header">
-        <h2>Dias Trabalhados</h2>
-        <button type="button" onClick={openCreateModal}>
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <h2 className="text-lg font-semibold">Dias Trabalhados</h2>
+        <Button type="button" size="sm" onClick={openCreateModal} disabled={disableAdding}>
           Adicionar Dia
-        </button>
+        </Button>
       </div>
 
-      <div className="days-grid">
-        {[...days].reverse().map((entry) => (
-          <DayEntry
-            key={entry.id}
-            entry={entry}
-            calculationModelName={
-              calculationModels.find(
-                (model) => model.id === entry.calculationModelId,
-              )?.name ?? "-"
-            }
-            dayValue={dayValuesById[entry.id] ?? 0}
-            onEdit={openEditModal}
-            onRemove={onRemoveDay}
-          />
-        ))}
-      </div>
+      {disableAdding ? (
+        <p className="text-sm text-muted-foreground">
+          Configure seu salário na aba <strong>Configuração</strong> para começar a registrar horas.
+        </p>
+      ) : null}
 
-      {isModalOpen ? (
-        <div className="modal-overlay" role="dialog" aria-modal="true">
-          <div className="modal-card">
-            <h3>{editingEntry ? "Editar Dia" : "Novo Dia"}</h3>
+      {days.length === 0 ? (
+        <p className="py-8 text-center text-sm text-muted-foreground">
+          Nenhum dia registrado ainda.
+        </p>
+      ) : (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {[...days].reverse().map((entry) => (
+            <DayEntry
+              key={entry.id}
+              entry={entry}
+              calculationModelName={
+                calculationModels.find((model) => model.id === entry.calculationModelId)?.name ?? "-"
+              }
+              dayValue={dayValuesById[entry.id] ?? 0}
+              showValue={showDayValues}
+              showModel={showModel}
+              isOutOfMonth={
+                monthRange != null &&
+                !!entry.date &&
+                (entry.date < monthRange.min || entry.date > monthRange.max)
+              }
+              onEdit={openEditModal}
+              onRemove={onRemoveDay}
+            />
+          ))}
+        </div>
+      )}
 
-            <label className="field">
-              <span>Data</span>
-              <input
+      <Dialog open={isModalOpen} onOpenChange={(open) => !open && closeModal()}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{editingEntry ? "Editar Dia" : "Novo Dia"}</DialogTitle>
+          </DialogHeader>
+
+          <div className="grid gap-4 py-2">
+            <div className="grid gap-2">
+              <Label htmlFor="day-date">Data</Label>
+              <Input
+                id="day-date"
                 type="date"
                 value={formState.date}
-                onChange={(event) =>
-                  setFormState((current) => ({
-                    ...current,
-                    date: event.target.value,
-                  }))
-                }
+                min={monthRange?.min}
+                max={monthRange?.max}
+                onChange={(e) => {
+                  setDateError("");
+                  setFormState((c) => ({ ...c, date: e.target.value }));
+                }}
               />
-            </label>
+              {dateError ? (
+                <p className="text-xs text-destructive">{dateError}</p>
+              ) : null}
+            </div>
 
-            <label className="field">
-              <span>Hora de entrada</span>
-              <input
-                type="time"
-                value={formState.startTime}
-                onChange={(event) =>
-                  setFormState((current) => ({
-                    ...current,
-                    startTime: event.target.value,
-                  }))
-                }
-              />
-            </label>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="grid gap-2">
+                <Label htmlFor="day-start">Hora de entrada</Label>
+                <Input
+                  id="day-start"
+                  type="time"
+                  value={formState.startTime}
+                  onChange={(e) => setFormState((c) => ({ ...c, startTime: e.target.value }))}
+                />
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="day-end">Hora de saída</Label>
+                <Input
+                  id="day-end"
+                  type="time"
+                  value={formState.endTime}
+                  onChange={(e) => setFormState((c) => ({ ...c, endTime: e.target.value }))}
+                />
+              </div>
+            </div>
 
-            <label className="field">
-              <span>Hora de saída</span>
-              <input
-                type="time"
-                value={formState.endTime}
-                onChange={(event) =>
-                  setFormState((current) => ({
-                    ...current,
-                    endTime: event.target.value,
-                  }))
-                }
-              />
-            </label>
-
-            <label className="field">
-              <span>Projeto trabalhado</span>
-              <input
-                type="text"
-                value={formState.projectWorked}
-                onChange={(event) =>
-                  setFormState((current) => ({
-                    ...current,
-                    projectWorked: event.target.value,
-                  }))
-                }
-                placeholder="Ex.: Fechamento mensal"
-              />
-            </label>
-
-            <label className="field">
-              <span>Modelo de cálculo</span>
+            <div className="grid gap-2">
+              <Label htmlFor="day-project">Projeto</Label>
               <select
-                value={formState.calculationModelId}
-                onChange={(event) =>
-                  setFormState((current) => ({
-                    ...current,
-                    calculationModelId: event.target.value,
-                  }))
-                }
+                id="day-project"
+                title="Projeto"
+                className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs transition-colors focus:outline-none focus:ring-1 focus:ring-ring"
+                value={formState.projectId}
+                onChange={(e) => setFormState((c) => ({ ...c, projectId: e.target.value }))}
               >
-                {calculationModels.map((model) => (
-                  <option key={model.id} value={model.id}>
-                    {model.id === STANDARD_MODEL_ID
-                      ? `${model.name} (regra automática)`
-                      : `${model.name} (${model.multiplier.toFixed(2)}x)`}
-                  </option>
+                <option value="">Sem projeto</option>
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>{p.name}</option>
                 ))}
               </select>
-            </label>
-
-            <div className="modal-actions">
-              <button
-                type="button"
-                className="secondary-button"
-                onClick={closeModal}
-              >
-                Cancelar
-              </button>
-              <button type="button" onClick={handleSave}>
-                Salvar
-              </button>
             </div>
+
+            {showModel ? (
+              <div className="grid gap-2">
+                <Label htmlFor="day-model">Modelo de cálculo</Label>
+                <select
+                  id="day-model"
+                  title="Modelo de cálculo"
+                  className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs transition-colors focus:outline-none focus:ring-1 focus:ring-ring"
+                  value={formState.calculationModelId}
+                  onChange={(e) => setFormState((c) => ({ ...c, calculationModelId: e.target.value }))}
+                >
+                  {calculationModels.map((model) => (
+                    <option key={model.id} value={model.id}>
+                      {model.id === STANDARD_MODEL_ID
+                        ? `${model.name} (regra automática)`
+                        : `${model.name} (${model.multiplier.toFixed(2)}x)`}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
           </div>
-        </div>
-      ) : null}
-    </section>
+
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={closeModal}>
+              Cancelar
+            </Button>
+            <Button type="button" onClick={handleSave}>
+              Salvar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
   );
 }

@@ -24,7 +24,7 @@ const saveHoursSchema = z.object({
       date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
       startTime: z.string().regex(/^\d{2}:\d{2}$/),
       endTime: z.string().regex(/^\d{2}:\d{2}$/),
-      projectWorked: z.string().trim().default(""),
+      projectId: z.string().trim().default(""),
       calculationModelId: z.string().trim().default(""),
     }),
   ),
@@ -88,6 +88,25 @@ const parseStoredCalculationModels = (
   }
 };
 
+hoursRoutes.get(
+  "/projects",
+  ensureAuth,
+  async (request: AuthRequest, response) => {
+    const userId = request.user?.sub;
+
+    if (!userId) {
+      return response.status(401).json({ message: "Não autenticado." });
+    }
+
+    const projects = await prisma.project.findMany({
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, scopeHours: true },
+    });
+
+    return response.status(200).json({ projects });
+  },
+);
+
 hoursRoutes.get("/", ensureAuth, async (request: AuthRequest, response) => {
   const userId = request.user?.sub;
 
@@ -108,13 +127,6 @@ hoursRoutes.get("/", ensureAuth, async (request: AuthRequest, response) => {
         month,
       },
     },
-    include: {
-      dayEntries: {
-        orderBy: {
-          date: "asc",
-        },
-      },
-    },
   });
 
   if (!record) {
@@ -123,26 +135,51 @@ hoursRoutes.get("/", ensureAuth, async (request: AuthRequest, response) => {
       .json({ salary: 0, month, days: [], calculationModels: [] });
   }
 
-  const modelRows = await prisma.$queryRaw<
-    Array<{ modelsJson: string | null }>
-  >`
-    SELECT "modelsJson"
-    FROM "MonthlyRecord"
-    WHERE "id" = ${record.id}
-    LIMIT 1
-  `;
+  const [modelRows, dayRows] = await Promise.all([
+    prisma.$queryRaw<Array<{ modelsJson: string | null }>>`
+      SELECT "modelsJson"
+      FROM "MonthlyRecord"
+      WHERE "id" = ${record.id}
+      LIMIT 1
+    `,
+    prisma.$queryRaw<
+      Array<{
+        id: string;
+        date: Date;
+        startTime: string;
+        endTime: string;
+        calculationModelId: string;
+        projectId: string | null;
+        projectName: string | null;
+      }>
+    >`
+      SELECT
+        de.id,
+        de.date,
+        de."startTime",
+        de."endTime",
+        de."calculationModelId",
+        de."projectId",
+        p.name AS "projectName"
+      FROM "DayEntry" de
+      LEFT JOIN "Project" p ON de."projectId" = p.id
+      WHERE de."monthlyRecordId" = ${record.id}
+      ORDER BY de.date ASC
+    `,
+  ]);
 
   const storedModels = parseStoredCalculationModels(modelRows[0]?.modelsJson);
 
   return response.status(200).json({
     salary: record.salary,
     month,
-    days: record.dayEntries.map((entry) => ({
+    days: dayRows.map((entry) => ({
       id: entry.id,
-      date: entry.date.toISOString().slice(0, 10),
+      date: new Date(entry.date).toISOString().slice(0, 10),
       startTime: entry.startTime,
       endTime: entry.endTime,
-      projectWorked: entry.projectWorked,
+      projectId: entry.projectId ?? null,
+      projectName: entry.projectName ?? null,
       calculationModelId: entry.calculationModelId,
     })),
     calculationModels: storedModels,
@@ -210,7 +247,7 @@ hoursRoutes.put("/", ensureAuth, async (request: AuthRequest, response) => {
           date: new Date(`${entry.date}T00:00:00.000Z`),
           startTime: entry.startTime,
           endTime: entry.endTime,
-          projectWorked: entry.projectWorked,
+          projectId: entry.projectId || null,
           calculationModelId: entry.calculationModelId,
           workedHours: calculateWorkedHours(entry.startTime, entry.endTime),
         })),

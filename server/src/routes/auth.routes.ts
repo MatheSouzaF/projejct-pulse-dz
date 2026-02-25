@@ -20,6 +20,7 @@ const registerSchema = z.object({
   name: z.string().min(2, "Nome obrigatório"),
   email: z.email("Email inválido").toLowerCase(),
   password: z.string().min(6, "Senha deve ter no mínimo 6 caracteres"),
+  inviteCode: z.string().min(1, "Código de convite obrigatório"),
 });
 
 const loginSchema = z.object({
@@ -132,7 +133,7 @@ authRoutes.post("/register", async (request, response) => {
     return response.status(400).json({ message: parsed.error.flatten() });
   }
 
-  const { name, email, password } = parsed.data;
+  const { name, email, password, inviteCode } = parsed.data;
 
   const existingUser = await prisma.user.findUnique({ where: { email } });
 
@@ -140,20 +141,36 @@ authRoutes.post("/register", async (request, response) => {
     return response.status(409).json({ message: "Email já cadastrado." });
   }
 
+  const invite = await prisma.inviteCode.findUnique({
+    where: { code: inviteCode },
+  });
+
+  const now = new Date();
+  if (
+    !invite ||
+    invite.revokedAt ||
+    invite.usedById ||
+    (invite.expiresAt && invite.expiresAt <= now)
+  ) {
+    return response
+      .status(400)
+      .json({ message: "Código de convite inválido ou já utilizado." });
+  }
+
   const passwordHash = await bcrypt.hash(password, 10);
 
-  const user = await prisma.user.create({
-    data: {
-      name,
-      email,
-      passwordHash,
-    },
-    select: {
-      id: true,
-      name: true,
-      email: true,
-      createdAt: true,
-    },
+  const user = await prisma.$transaction(async (tx) => {
+    const newUser = await tx.user.create({
+      data: { name, email, passwordHash, role: "EMPLOYEE" },
+      select: { id: true, name: true, email: true, role: true, createdAt: true },
+    });
+
+    await tx.inviteCode.update({
+      where: { id: invite.id },
+      data: { usedById: newUser.id },
+    });
+
+    return newUser;
   });
 
   return response.status(201).json({ user });
@@ -184,6 +201,7 @@ authRoutes.post("/login", async (request, response) => {
     sub: user.id,
     email: user.email,
     name: user.name,
+    role: user.role,
   };
 
   const token = buildAccessToken(tokenPayload);
@@ -200,6 +218,7 @@ authRoutes.post("/login", async (request, response) => {
       id: user.id,
       name: user.name,
       email: user.email,
+      role: user.role,
     },
   });
 });
@@ -239,7 +258,7 @@ authRoutes.post("/refresh", async (request, response) => {
 
     const user = await prisma.user.findUnique({
       where: { id: payload.sub },
-      select: { id: true, name: true, email: true },
+      select: { id: true, name: true, email: true, role: true },
     });
 
     if (!user) {
@@ -250,6 +269,7 @@ authRoutes.post("/refresh", async (request, response) => {
       sub: user.id,
       email: user.email,
       name: user.name,
+      role: user.role,
     };
 
     const newAccessToken = buildAccessToken(tokenPayload);
@@ -281,7 +301,12 @@ authRoutes.post("/refresh", async (request, response) => {
     return response.status(200).json({
       token: newAccessToken,
       refreshToken: newRefreshToken,
-      user,
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+      },
     });
   } catch {
     return response
@@ -363,6 +388,7 @@ authRoutes.get("/me", ensureAuth, async (request: AuthRequest, response) => {
       id: true,
       name: true,
       email: true,
+      role: true,
       createdAt: true,
     },
   });

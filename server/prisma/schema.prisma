@@ -12,42 +12,82 @@ datasource db {
   provider = "postgresql"
 }
 
+enum Role {
+  SUPER_ADMIN
+  EMPLOYEE
+}
+
 model User {
-  id           String   @id @default(cuid())
-  name         String
-  email        String   @unique
-  passwordHash String
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-  monthlyRecords MonthlyRecord[]
+  id              String          @id @default(cuid())
+  name            String
+  email           String          @unique
+  passwordHash    String
+  role            Role            @default(EMPLOYEE)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  monthlyRecords  MonthlyRecord[]
   refreshSessions RefreshSession[]
+  generatedCodes  InviteCode[]    @relation("GeneratedBy")
+  usedInviteCode  InviteCode?     @relation("UsedCode")
+  createdProjects Project[]       @relation("CreatedProjects")
+}
+
+model InviteCode {
+  id            String    @id @default(cuid())
+  code          String    @unique
+  generatedById String
+  usedById      String?   @unique
+  revokedAt     DateTime?
+  expiresAt     DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  generatedBy   User      @relation("GeneratedBy", fields: [generatedById], references: [id], onDelete: Cascade)
+  usedBy        User?     @relation("UsedCode", fields: [usedById], references: [id])
+
+  @@index([generatedById])
 }
 
 model MonthlyRecord {
-  id        String     @id @default(cuid())
-  userId    String
-  month     String
-  salary    Float      @default(0)
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
-  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id         String     @id @default(cuid())
+  userId     String
+  month      String
+  salary     Float      @default(0)
+  modelsJson String?
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
   dayEntries DayEntry[]
 
   @@unique([userId, month])
 }
 
+model Project {
+  id          String     @id @default(cuid())
+  name        String
+  scopeHours  Float
+  createdById String?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  createdBy   User?      @relation("CreatedProjects", fields: [createdById], references: [id], onDelete: SetNull)
+  dayEntries  DayEntry[]
+
+  @@index([createdById])
+}
+
 model DayEntry {
-  id              String       @id @default(cuid())
-  monthlyRecordId String
-  date            DateTime
-  startTime       String
-  endTime         String
-  projectWorked   String       @default("")
-  calculationModelId String    @default("")
-  workedHours     Float        @default(0)
-  createdAt       DateTime     @default(now())
-  updatedAt       DateTime     @updatedAt
-  monthlyRecord   MonthlyRecord @relation(fields: [monthlyRecordId], references: [id], onDelete: Cascade)
+  id                 String        @id @default(cuid())
+  monthlyRecordId    String
+  date               DateTime
+  startTime          String
+  endTime            String
+  projectWorked      String        @default("")
+  calculationModelId String        @default("")
+  workedHours        Float         @default(0)
+  projectId          String?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+  monthlyRecord      MonthlyRecord @relation(fields: [monthlyRecordId], references: [id], onDelete: Cascade)
+  project            Project?      @relation(fields: [projectId], references: [id], onDelete: SetNull)
 }
 
 model RefreshSession {

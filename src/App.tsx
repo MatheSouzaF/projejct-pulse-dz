@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
+import { Download } from "lucide-react";
+import { AppHeader } from "./components/AppHeader";
 import { AuthPanel } from "./components/AuthPanel";
 import {
-  CalculationSettings,
   createDefaultModels,
   STANDARD_MODEL_ID,
   STANDARD_MODEL_MULTIPLIER,
@@ -13,11 +14,20 @@ import { DaysList } from "./components/DaysList";
 import { Summary } from "./components/Summary";
 import { StatisticsPanel } from "./components/StatisticsPanel";
 import { UserSession } from "./components/UserSession";
+import { SetupPanel } from "./components/SetupPanel";
+import { AdminDashboard } from "./components/admin/AdminDashboard";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ApiError, apiRequest, refreshSession } from "./services/api";
 import type {
   AuthUser,
   CalculationModel,
   DayEntry,
+  Project,
   Salary,
   Totals,
 } from "./types";
@@ -54,25 +64,27 @@ type HoursResponse = {
     date: string;
     startTime: string;
     endTime: string;
-    projectWorked?: string;
+    projectId?: string;
+    projectName?: string;
     calculationModelId?: string;
   }>;
 };
 
-type AppTab = "config" | "days" | "stats";
+type AppTab = "days" | "stats";
+
+type AppView =
+  | { kind: "loading" }
+  | { kind: "setup" }
+  | { kind: "auth" }
+  | { kind: "employee" }
+  | { kind: "admin" }
+  | { kind: "admin-employee"; employeeId: string; employeeName: string };
 
 type ProjectSummaryItem = {
   label: string;
   hours: number;
   totalValue: number;
 };
-
-const brlFormatter = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-});
-
-const formatCurrency = (value: number) => brlFormatter.format(value);
 
 const formatDateToBr = (date: string): string => {
   if (!date) {
@@ -110,7 +122,8 @@ const createEmptyDay = (): DayEntry => ({
   date: "",
   startTime: "",
   endTime: "",
-  projectWorked: "",
+  projectId: "",
+  projectName: "",
   calculationModelId: "",
 });
 
@@ -255,7 +268,8 @@ const normalizeDays = (days: HoursResponse["days"]): DayEntry[] => {
     date: day.date,
     startTime: day.startTime,
     endTime: day.endTime,
-    projectWorked: day.projectWorked ?? "",
+    projectId: day.projectId ?? "",
+    projectName: day.projectName ?? "",
     calculationModelId: day.calculationModelId ?? "",
   }));
 };
@@ -320,26 +334,37 @@ const ensureStandardModel = (
 };
 
 function App() {
-  const [session, setSession] = useState<AuthSession | null>(() =>
-    loadSession(),
-  );
+  const [session, setSession] = useState<AuthSession | null>(null);
+  const [view, setView] = useState<AppView>({ kind: "loading" });
   const [authError, setAuthError] = useState("");
+  const [dashboardError, setDashboardError] = useState("");
+  const [inviteCodeFromUrl] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get("invite") ?? "";
+    if (code) {
+      window.history.replaceState({}, "", "/");
+    }
+    return code;
+  });
   const [isLoadingData, setIsLoadingData] = useState(false);
   const [isSyncReady, setIsSyncReady] = useState(false);
   const [salary, setSalary] = useState<Salary>(() => loadInitialState().salary);
   const [days, setDays] = useState<DayEntry[]>(() => loadInitialState().days);
   const [activeTab, setActiveTab] = useState<AppTab>("days");
-  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [selectedMonth, setSelectedMonth] = useState<string>(() =>
     loadSelectedMonth(),
   );
   const [calculationModels, setCalculationModels] = useState<
     CalculationModel[]
   >(() => createDefaultModels());
+  const [projects, setProjects] = useState<Project[]>([]);
 
   const requestWithRefresh = async <T,>(
     path: string,
-    options: { method?: "GET" | "POST" | "PUT"; body?: unknown } = {},
+    options: {
+      method?: "GET" | "POST" | "PUT" | "DELETE";
+      body?: unknown;
+    } = {},
   ): Promise<T> => {
     if (!session) {
       throw new ApiError("Sessão inválida.", 401);
@@ -373,13 +398,49 @@ function App() {
     }
   };
 
+  // Inicialização: verifica setup e restaura sessão
+  useEffect(() => {
+    const init = async () => {
+      try {
+        const status = await apiRequest<{ setupComplete: boolean }>(
+          "/setup/status",
+        );
+
+        if (!status.setupComplete) {
+          setView({ kind: "setup" });
+          return;
+        }
+
+        const stored = loadSession();
+
+        if (!stored) {
+          setView({ kind: "auth" });
+          return;
+        }
+
+        setSession(stored);
+        setView(
+          stored.user.role === "SUPER_ADMIN"
+            ? { kind: "admin" }
+            : { kind: "employee" },
+        );
+      } catch {
+        setView({ kind: "auth" });
+      }
+    };
+
+    void init();
+  }, []);
+
   useEffect(() => {
     if (!session) {
       localStorage.removeItem(SESSION_STORAGE_KEY);
       setSalary(0);
       setDays([createEmptyDay()]);
       setCalculationModels(createDefaultModels());
+      setProjects([]);
       setIsSyncReady(false);
+      setDashboardError("");
       return;
     }
 
@@ -416,9 +477,10 @@ function App() {
 
       try {
         setIsLoadingData(true);
-        const response = await requestWithRefresh<HoursResponse>(
-          `/hours?month=${selectedMonth}`,
-        );
+        const [response, projectsData] = await Promise.all([
+          requestWithRefresh<HoursResponse>(`/hours?month=${selectedMonth}`),
+          requestWithRefresh<{ projects: Project[] }>("/hours/projects"),
+        ]);
 
         const normalizedDays = normalizeDays(response.days);
         const normalizedModels = normalizeCalculationModels(
@@ -437,6 +499,7 @@ function App() {
         setCalculationModels(normalizedModels);
         setSalary(response.salary);
         setDays(mergedDays);
+        setProjects(projectsData.projects);
         setIsSyncReady(true);
       } catch (error) {
         if (error instanceof ApiError && error.status === 401) {
@@ -444,7 +507,7 @@ function App() {
           setAuthError("Sessão expirada. Faça login novamente.");
           return;
         }
-        setAuthError("Não foi possível carregar suas horas salvas.");
+        setDashboardError("Não foi possível carregar suas horas salvas.");
       } finally {
         setIsLoadingData(false);
       }
@@ -465,7 +528,7 @@ function App() {
             date: day.date,
             startTime: day.startTime,
             endTime: day.endTime,
-            projectWorked: day.projectWorked,
+            projectId: day.projectId,
             calculationModelId:
               day.calculationModelId || calculationModels[0]?.id || "",
           }))
@@ -482,9 +545,7 @@ function App() {
             },
           },
         );
-        if (authError === "Falha ao sincronizar os dados no servidor.") {
-          setAuthError("");
-        }
+        setDashboardError("");
       } catch (error) {
         if (error instanceof ApiError && error.status === 401) {
           setSession(null);
@@ -492,7 +553,7 @@ function App() {
           return;
         }
 
-        setAuthError("Falha ao sincronizar os dados no servidor.");
+        setDashboardError("Falha ao sincronizar os dados no servidor.");
       }
     }, 500);
 
@@ -573,7 +634,7 @@ function App() {
         return;
       }
 
-      const label = day.projectWorked.trim() || "Sem projeto";
+      const label = day.projectName || "Sem projeto";
       map.set(label, (map.get(label) ?? 0) + workedHours);
     });
 
@@ -600,7 +661,7 @@ function App() {
         return;
       }
 
-      const label = day.projectWorked.trim() || "Sem projeto";
+      const label = day.projectName || "Sem projeto";
       const current = projectMap.get(label) ?? { hours: 0, totalValue: 0 };
       const value = getDayValue(
         day,
@@ -622,6 +683,83 @@ function App() {
         totalValue: data.totalValue,
       }));
   }, [days, salary, calculationModels]);
+
+  const monthProjection = useMemo(() => {
+    const currentMonth = getCurrentMonth();
+
+    if (selectedMonth !== currentMonth) {
+      return null;
+    }
+
+    const today = new Date();
+    const currentDay = today.getDate();
+    const daysInMonth = new Date(
+      today.getFullYear(),
+      today.getMonth() + 1,
+      0,
+    ).getDate();
+
+    if (currentDay >= daysInMonth || totals.totalHours <= 0) {
+      return null;
+    }
+
+    return {
+      currentDay,
+      daysInMonth,
+      totalHoursRecorded: totals.totalHours,
+      projectedHours: (totals.totalHours / currentDay) * daysInMonth,
+    };
+  }, [selectedMonth, totals.totalHours]);
+
+  const projectProjections = useMemo(() => {
+    const projectsWithScope = projects.filter((p) => p.scopeHours > 0);
+
+    if (projectsWithScope.length === 0) return [];
+
+    const statsById = new Map<string, { hours: number; days: Set<string> }>();
+
+    days.forEach((day) => {
+      if (!day.date || !day.startTime || !day.endTime || !day.projectId) return;
+
+      const workedHours = calculateWorkedHours(day.startTime, day.endTime);
+
+      if (workedHours <= 0) return;
+
+      const current = statsById.get(day.projectId) ?? {
+        hours: 0,
+        days: new Set<string>(),
+      };
+
+      current.hours += workedHours;
+      current.days.add(day.date);
+      statsById.set(day.projectId, current);
+    });
+
+    return projectsWithScope.map((project) => {
+      const stats = statsById.get(project.id);
+      const hoursWorked = stats?.hours ?? 0;
+      const workingDays = stats?.days.size ?? 0;
+      const dailyAverage = workingDays > 0 ? hoursWorked / workingDays : 0;
+      const hoursRemaining = Math.max(0, project.scopeHours - hoursWorked);
+      const estimatedDaysToComplete =
+        dailyAverage > 0 ? hoursRemaining / dailyAverage : null;
+      const estimatedMonthsToComplete =
+        estimatedDaysToComplete !== null && workingDays > 0
+          ? estimatedDaysToComplete / workingDays
+          : null;
+
+      return {
+        projectName: project.name,
+        scopeHours: project.scopeHours,
+        hoursWorked,
+        hoursRemaining,
+        dailyAverage,
+        workingDays,
+        estimatedDaysToComplete,
+        estimatedMonthsToComplete,
+      };
+    });
+  }, [projects, days]);
 
   const dayValuesById = useMemo<Record<string, number>>(() => {
     const modelMap = new Map(
@@ -729,9 +867,10 @@ function App() {
     name: string,
     email: string,
     password: string,
+    inviteCode: string,
   ) => {
-    if (!name || !email || !password) {
-      setAuthError("Preencha nome, email e senha.");
+    if (!name || !email || !password || !inviteCode) {
+      setAuthError("Preencha todos os campos, incluindo o código de convite.");
       return;
     }
 
@@ -747,6 +886,7 @@ function App() {
           name,
           email,
           password,
+          inviteCode,
         },
       });
 
@@ -759,6 +899,7 @@ function App() {
       });
 
       setSession(loginResponse);
+      setView({ kind: "employee" });
       setAuthError("");
     } catch (error) {
       setAuthError(
@@ -779,6 +920,11 @@ function App() {
       });
 
       setSession(response);
+      setView(
+        response.user.role === "SUPER_ADMIN"
+          ? { kind: "admin" }
+          : { kind: "employee" },
+      );
       setAuthError("");
     } catch (error) {
       setAuthError(error instanceof Error ? error.message : "Erro ao entrar.");
@@ -800,6 +946,7 @@ function App() {
     }
 
     setSession(null);
+    setView({ kind: "auth" });
   };
 
   const handleDownloadProjectPdf = (projectLabel: string) => {
@@ -817,7 +964,7 @@ function App() {
         return {
           ...day,
           workedHours,
-          normalizedProject: day.projectWorked.trim() || "Sem projeto",
+          normalizedProject: day.projectName || "Sem projeto",
         };
       })
       .filter(
@@ -888,193 +1035,169 @@ function App() {
     doc.save(`horas-${safeProject}-${selectedMonth}.pdf`);
   };
 
-  return (
-    <main className="container">
-      <header className="header">
-        <h1>Controle Mensal de Horas Extras</h1>
-        <p>
-          Configure seus modelos de cálculo e registre os dias por projeto para
-          acompanhar os valores do mês.
-        </p>
-      </header>
+  const employeeDashboard = session ? (
+    <div className="min-h-screen bg-background">
+      <UserSession name={session.user.name} onLogout={handleLogout} />
+      <div className="mx-auto w-full max-w-6xl space-y-6 px-4 py-6">
+        <AppHeader
+          title="Controle Mensal de Horas Extras"
+          description="Registre seus dias de horas extras por projeto e acompanhe o mês."
+        />
 
-      {!session ? (
+        {dashboardError ? (
+          <Alert variant="destructive">
+            <AlertDescription>{dashboardError}</AlertDescription>
+          </Alert>
+        ) : null}
+
+        {isLoadingData ? (
+          <p className="text-sm text-muted-foreground">
+            Carregando dados do servidor...
+          </p>
+        ) : null}
+
+        <Tabs
+          value={activeTab}
+          onValueChange={(value) => setActiveTab(value as AppTab)}
+          className="space-y-6"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <TabsList className="grid w-full max-w-xs grid-cols-2">
+              <TabsTrigger value="days">Calcule</TabsTrigger>
+              <TabsTrigger value="stats">Estatísticas</TabsTrigger>
+            </TabsList>
+
+            <div className="flex items-center gap-2">
+              <Label htmlFor="month" className="text-sm whitespace-nowrap">
+                Mês de referência
+              </Label>
+              <Input
+                id="month"
+                type="month"
+                value={selectedMonth}
+                onChange={(event) => setSelectedMonth(event.target.value)}
+                className="w-auto"
+              />
+            </div>
+          </div>
+
+          <TabsContent value="days" className="space-y-4">
+            <Summary totals={totals} showValue={false} />
+
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base">Resumo por Projeto</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {projectSummary.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    Adicione dias completos para ver os cálculos separados por
+                    freela.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {projectSummary.map((item) => (
+                      <div
+                        key={item.label}
+                        className="flex items-center justify-between rounded-md border p-3"
+                      >
+                        <div>
+                          <p className="text-sm font-medium">{item.label}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {item.hours.toFixed(2)} h
+                          </p>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleDownloadProjectPdf(item.label)}
+                          aria-label={`Baixar PDF de ${item.label}`}
+                        >
+                          <Download className="h-4 w-4" />
+                          PDF
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            <DaysList
+              days={days}
+              projects={projects}
+              calculationModels={calculationModels}
+              dayValuesById={dayValuesById}
+              showDayValues={false}
+              showModel={false}
+              selectedMonth={selectedMonth}
+              onEditDay={handleDayEdit}
+              onRemoveDay={handleRemoveDay}
+              onAddDay={handleAddDay}
+            />
+          </TabsContent>
+
+          <TabsContent value="stats" className="space-y-4">
+            <StatisticsPanel
+              dayHours={dayHoursChart}
+              projectHours={projectHoursChart}
+              projectSummary={projectSummary}
+              averageDailyHours={averageDailyHours}
+              workedDaysCount={dayHoursChart.length}
+              showValues={false}
+              monthProjection={monthProjection}
+              projectProjections={projectProjections}
+            />
+          </TabsContent>
+        </Tabs>
+      </div>
+    </div>
+  ) : null;
+
+  return (
+    <main className="min-h-screen bg-background">
+      {view.kind === "loading" ? (
+        <div className="flex min-h-screen items-center justify-center p-4">
+          <p className="text-sm text-muted-foreground">Carregando...</p>
+        </div>
+      ) : null}
+
+      {view.kind === "setup" ? (
+        <SetupPanel onSetupComplete={() => setView({ kind: "auth" })} />
+      ) : null}
+
+      {view.kind === "auth" ? (
         <AuthPanel
           errorMessage={authError}
+          initialInviteCode={inviteCodeFromUrl}
           onLogin={handleLogin}
           onRegister={handleRegister}
         />
       ) : null}
 
-      {session ? (
-        <div className="content">
-          <UserSession name={session.user.name} onLogout={handleLogout} />
+      {view.kind === "employee" ? employeeDashboard : null}
 
-          {authError ? <p className="error-message">{authError}</p> : null}
+      {view.kind === "admin" && session ? (
+        <AdminDashboard
+          session={session}
+          onLogout={handleLogout}
+          onViewEmployee={(employeeId, employeeName) =>
+            setView({ kind: "admin-employee", employeeId, employeeName })
+          }
+        />
+      ) : null}
 
-          {isLoadingData ? (
-            <p className="hint">Carregando dados do servidor...</p>
-          ) : null}
-
-          <div className="workspace-grid">
-            <button
-              type="button"
-              className={isSidebarOpen ? "menu-toggle open" : "menu-toggle"}
-              onClick={() => setIsSidebarOpen(true)}
-            >
-              ☰ Menu
-            </button>
-
-            {isSidebarOpen ? (
-              <button
-                type="button"
-                className="sidebar-backdrop"
-                onClick={() => setIsSidebarOpen(false)}
-                aria-label="Fechar menu"
-              />
-            ) : null}
-
-            <aside
-              className={
-                isSidebarOpen ? "tabs-sidebar card open" : "tabs-sidebar card"
-              }
-            >
-              <button
-                type="button"
-                className={
-                  activeTab === "days" ? "tab-button active" : "tab-button"
-                }
-                onClick={() => {
-                  setActiveTab("days");
-                  setIsSidebarOpen(false);
-                }}
-              >
-                Calcule
-              </button>
-              <button
-                type="button"
-                className={
-                  activeTab === "stats" ? "tab-button active" : "tab-button"
-                }
-                onClick={() => {
-                  setActiveTab("stats");
-                  setIsSidebarOpen(false);
-                }}
-              >
-                Estatísticas
-              </button>
-              <button
-                type="button"
-                className={
-                  activeTab === "config" ? "tab-button active" : "tab-button"
-                }
-                onClick={() => {
-                  setActiveTab("config");
-                  setIsSidebarOpen(false);
-                }}
-              >
-                Configuração
-              </button>
-            </aside>
-
-            <section className="tab-content">
-              {activeTab === "config" ? (
-                <CalculationSettings
-                  salary={salary}
-                  onSalaryChange={setSalary}
-                  models={calculationModels}
-                  onAddModel={handleAddModel}
-                  onUpdateModel={handleUpdateModel}
-                  onRemoveModel={handleRemoveModel}
-                />
-              ) : null}
-
-              {activeTab === "days" ? (
-                <div className="days-layout">
-                  <div className="days-overview-grid">
-                    <section className="card month-selector">
-                      <label className="field">
-                        <span>Mês de referência</span>
-                        <input
-                          type="month"
-                          value={selectedMonth}
-                          onChange={(event) =>
-                            setSelectedMonth(event.target.value)
-                          }
-                        />
-                      </label>
-                    </section>
-
-                    <Summary totals={totals} />
-
-                    <section className="card inline-project-summary">
-                      <h2>Resumo por Projeto</h2>
-
-                      {projectSummary.length === 0 ? (
-                        <p className="hint">
-                          Adicione dias completos para ver os cálculos separados
-                          por freela.
-                        </p>
-                      ) : (
-                        <div className="inline-project-summary-list">
-                          {projectSummary.map((item) => (
-                            <article
-                              key={item.label}
-                              className="inline-project-summary-item"
-                            >
-                              <div className="inline-project-summary-item-header">
-                                <p>
-                                  <strong>{item.label}</strong>
-                                  <span>{item.hours.toFixed(2)} h</span>
-                                </p>
-                                <button
-                                  type="button"
-                                  className="project-download-button"
-                                  onClick={() =>
-                                    handleDownloadProjectPdf(item.label)
-                                  }
-                                  aria-label={`Baixar PDF de ${item.label}`}
-                                  title="Baixar PDF"
-                                >
-                                  ⬇
-                                </button>
-                              </div>
-                              <p>
-                                <span>Total calculado</span>
-                                <strong>
-                                  {formatCurrency(item.totalValue)}
-                                </strong>
-                              </p>
-                            </article>
-                          ))}
-                        </div>
-                      )}
-                    </section>
-                  </div>
-
-                  <DaysList
-                    days={days}
-                    calculationModels={calculationModels}
-                    dayValuesById={dayValuesById}
-                    onEditDay={handleDayEdit}
-                    onRemoveDay={handleRemoveDay}
-                    onAddDay={handleAddDay}
-                  />
-                </div>
-              ) : null}
-
-              {activeTab === "stats" ? (
-                <StatisticsPanel
-                  dayHours={dayHoursChart}
-                  projectHours={projectHoursChart}
-                  projectSummary={projectSummary}
-                  averageDailyHours={averageDailyHours}
-                  workedDaysCount={dayHoursChart.length}
-                />
-              ) : null}
-            </section>
-          </div>
-        </div>
+      {view.kind === "admin-employee" && session ? (
+        <AdminDashboard
+          session={session}
+          onLogout={handleLogout}
+          onViewEmployee={(employeeId, employeeName) =>
+            setView({ kind: "admin-employee", employeeId, employeeName })
+          }
+          viewingEmployee={{ id: view.employeeId, name: view.employeeName }}
+          onBackToAdmin={() => setView({ kind: "admin" })}
+        />
       ) : null}
     </main>
   );

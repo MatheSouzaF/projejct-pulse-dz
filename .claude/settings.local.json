@@ -1,0 +1,19 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npx prisma migrate dev:*)",
+      "Read(//c/Program Files/**)",
+      "Read(//c/Users/mathe/AppData/Local/Programs//**)",
+      "Read(//c/Users/mathe/AppData/Local/**)",
+      "Bash(cmd.exe /c \"where node 2>&1\")",
+      "Bash(cmd.exe /c \"where node\")",
+      "Bash(cmd.exe /c \"node --version\")",
+      "Bash(cmd //c \"node --version\")",
+      "Read(//c/Users/mathe/AppData/Roaming/**)",
+      "Read(//c/Users/mathe/AppData/**)",
+      "Bash(ls:*)",
+      "WebFetch(domain:ui.shadcn.com)",
+      "Bash(npm install:*)"
+    ]
+  }
+}

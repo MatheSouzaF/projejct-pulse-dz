@@ -1,3 +1,8 @@
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Card, CardContent } from "@/components/ui/card";
+import { Separator } from "@/components/ui/separator";
 import type { CalculationModel, Salary } from "../types";
 
 export const STANDARD_MODEL_ID = "default-standard";
@@ -8,6 +13,8 @@ type CalculationSettingsProps = {
   salary: Salary;
   onSalaryChange: (value: Salary) => void;
   models: CalculationModel[];
+  showSalary?: boolean;
+  showModelManagement?: boolean;
   onAddModel: () => void;
   onUpdateModel: (
     id: string,
@@ -21,80 +28,91 @@ export function CalculationSettings({
   salary,
   onSalaryChange,
   models,
+  showSalary = true,
+  showModelManagement = true,
   onAddModel,
   onUpdateModel,
   onRemoveModel,
 }: CalculationSettingsProps) {
   return (
-    <section className="card">
-      <h2>Configuração de Cálculo</h2>
+    <div className="space-y-6">
+      <h2 className="text-lg font-semibold">Configuração de Cálculo</h2>
 
-      <label className="field">
-        <span>Salário (R$)</span>
-        <input
-          type="number"
-          min={0}
-          step="0.01"
-          value={salary || ""}
-          onChange={(event) => onSalaryChange(Number(event.target.value) || 0)}
-          placeholder="Ex.: 3200"
-        />
-      </label>
+      {showSalary ? (
+        <div className="space-y-2">
+          <div className="grid gap-2">
+            <Label htmlFor="salary-input">Salário (R$)</Label>
+            <Input
+              id="salary-input"
+              type="number"
+              min={0}
+              step="0.01"
+              value={salary || ""}
+              onChange={(e) => onSalaryChange(Number(e.target.value) || 0)}
+              placeholder="Ex.: 3200"
+              className="max-w-xs"
+            />
+          </div>
+          <p className="text-xs text-muted-foreground">Base fixa de cálculo: 160 horas/mês</p>
+        </div>
+      ) : null}
 
-      <p className="hint">Base fixa de cálculo: 160 horas/mês</p>
+      {showSalary && showModelManagement ? <Separator /> : null}
 
-      <div className="section-header models-header">
-        <h3>Modelos de cálculo</h3>
-        <button type="button" onClick={onAddModel}>
-          Adicionar Modelo
-        </button>
-      </div>
+      {showModelManagement ? (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-semibold">Modelos de cálculo</h3>
+            <Button type="button" size="sm" variant="outline" onClick={onAddModel}>
+              Adicionar Modelo
+            </Button>
+          </div>
 
-      <div className="models-grid">
-        {models.map((model) => (
-          <article key={model.id} className="model-item">
-            <label className="field">
-              <span>Nome do modelo</span>
-              <input
-                type="text"
-                value={model.name}
-                disabled={model.id === STANDARD_MODEL_ID}
-                onChange={(event) =>
-                  onUpdateModel(model.id, "name", event.target.value)
-                }
-                placeholder="Ex.: Hora Extra 75%"
-              />
-            </label>
-
-            <label className="field">
-              <span>Multiplicador</span>
-              <input
-                type="number"
-                min={1}
-                step="0.01"
-                value={model.multiplier || ""}
-                disabled={model.id === STANDARD_MODEL_ID}
-                onChange={(event) =>
-                  onUpdateModel(model.id, "multiplier", event.target.value)
-                }
-                placeholder="Ex.: 1.75"
-              />
-            </label>
-
-            {model.id !== STANDARD_MODEL_ID ? (
-              <button
-                type="button"
-                className="remove-button"
-                onClick={() => onRemoveModel(model.id)}
-                disabled={models.length <= 1}
-              >
-                Remover
-              </button>
-            ) : null}
-          </article>
-        ))}
-      </div>
-    </section>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {models.map((model) => (
+              <Card key={model.id}>
+                <CardContent className="space-y-3 p-4">
+                  <div className="grid gap-2">
+                    <Label>Nome do modelo</Label>
+                    <Input
+                      type="text"
+                      value={model.name}
+                      disabled={model.id === STANDARD_MODEL_ID}
+                      onChange={(e) => onUpdateModel(model.id, "name", e.target.value)}
+                      placeholder="Ex.: Hora Extra 75%"
+                    />
+                  </div>
+                  <div className="grid gap-2">
+                    <Label>Multiplicador</Label>
+                    <Input
+                      type="number"
+                      min={1}
+                      step="0.01"
+                      value={model.multiplier || ""}
+                      disabled={model.id === STANDARD_MODEL_ID}
+                      onChange={(e) => onUpdateModel(model.id, "multiplier", e.target.value)}
+                      placeholder="Ex.: 1.75"
+                    />
+                  </div>
+                  {model.id !== STANDARD_MODEL_ID ? (
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="sm"
+                      className="w-full"
+                      onClick={() => onRemoveModel(model.id)}
+                      disabled={models.length <= 1}
+                    >
+                      Remover
+                    </Button>
+                  ) : null}
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
