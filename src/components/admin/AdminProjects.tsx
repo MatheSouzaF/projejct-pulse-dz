@@ -216,22 +216,12 @@ export function AdminProjects({ requestWithRefresh }: AdminProjectsProps) {
         {employees.length > 0 && (
           <div className="grid gap-2">
             <Label>Participantes</Label>
-            <div className="flex flex-wrap gap-2">
-              {employees.map((emp) => (
-                <label key={emp.id} className="flex items-center gap-1 text-sm cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={selectedMemberIds.includes(emp.id)}
-                    onChange={(e) =>
-                      setSelectedMemberIds((ids) =>
-                        e.target.checked ? [...ids, emp.id] : ids.filter((id) => id !== emp.id),
-                      )
-                    }
-                  />
-                  {emp.name.charAt(0).toUpperCase() + emp.name.slice(1)}
-                </label>
-              ))}
-            </div>
+            <EmployeeSelect
+              items={employees}
+              valueIds={selectedMemberIds}
+              onChange={setSelectedMemberIds}
+              placeholder="Pesquisar e adicionar participantes..."
+            />
           </div>
         )}
         <Button type="submit" disabled={isSaving}>
@@ -336,19 +326,13 @@ export function AdminProjects({ requestWithRefresh }: AdminProjectsProps) {
                                 {/* seção adicionar */}
                                 {available.length > 0 && (
                                   <div className="flex items-center gap-2 border-t pt-3">
-                                    <select
-                                      title="Selecionar funcionário"
-                                      className="h-8 rounded-md border border-input bg-background px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
-                                      value={panelAddId}
-                                      onChange={(e) => setPanelAddId(e.target.value)}
-                                    >
-                                      <option value="">Adicionar funcionário...</option>
-                                      {available.map((e) => (
-                                        <option key={e.id} value={e.id}>
-                                          {e.name.charAt(0).toUpperCase() + e.name.slice(1)}
-                                        </option>
-                                      ))}
-                                    </select>
+                                    <EmployeeSelect
+                                      items={available}
+                                      valueIds={panelAddId ? [panelAddId] : []}
+                                      onChange={(ids) => setPanelAddId(ids[0] ?? "")}
+                                      isMulti={false}
+                                      placeholder="Adicionar funcionário..."
+                                    />
                                     <Button
                                       type="button"
                                       size="sm"
