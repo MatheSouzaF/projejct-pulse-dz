@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { LogOut } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -5,6 +6,7 @@ import { Button } from "@/components/ui/button";
 type UserSessionProps = {
   name: string;
   onLogout: () => void;
+  actions?: ReactNode;
 };
 
 const getInitials = (name: string) => {
@@ -13,7 +15,7 @@ const getInitials = (name: string) => {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 };
 
-export function UserSession({ name, onLogout }: UserSessionProps) {
+export function UserSession({ name, onLogout, actions }: UserSessionProps) {
   const initials = getInitials(name || "U");
   const displayName = name.trim() || "Usuário";
 
@@ -22,6 +24,7 @@ export function UserSession({ name, onLogout }: UserSessionProps) {
       <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4">
         <span className="font-semibold tracking-tight">WorkMeter</span>
         <div className="flex items-center gap-3">
+          {actions ? <div className="flex items-center gap-2">{actions}</div> : null}
           <Avatar className="h-8 w-8">
             <AvatarFallback className="text-xs">{initials}</AvatarFallback>
           </Avatar>

@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import ReactSelect, { SingleValue, MultiValue } from "react-select";
+import ReactSelect from "react-select";
 
 type Item = { id: string; name: string };
 type Option = { value: string; label: string };
@@ -28,9 +28,9 @@ export function EmployeeSelect({
     ? options.filter((o) => valueIds.includes(o.value))
     : options.find((o) => valueIds[0] === o.value) ?? null;
 
-  function handleChange(val: MultiValue<Option> | SingleValue<Option>) {
-    if (Array.isArray(val)) onChange(val.map((v) => v.value));
-    else if (val && typeof val === "object") onChange([val.value]);
+  function handleChange(val: readonly Option[] | Option | null) {
+    if (Array.isArray(val)) onChange((val as Option[]).map((v) => v.value));
+    else if (val && typeof val === "object") onChange([(val as Option).value]);
     else onChange([]);
   }
 

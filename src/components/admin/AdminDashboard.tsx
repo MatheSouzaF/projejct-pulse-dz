@@ -4,10 +4,10 @@ import { AdminOverview } from "./AdminOverview";
 import { AdminEmployeeList } from "./AdminEmployeeList";
 import { AdminEmployeeView } from "./AdminEmployeeView";
 import { AdminInviteCodes } from "./AdminInviteCodes";
-import { AdminProjection } from "./AdminProjection";
 import { AdminProjects } from "./AdminProjects";
 import { AppHeader } from "../AppHeader";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { UserSession } from "../UserSession";
@@ -32,7 +32,7 @@ type AdminDashboardProps = {
   onBackToAdmin?: () => void;
 };
 
-type AdminTab = "overview" | "employees" | "projection" | "invite-codes" | "projects";
+type AdminTab = "overview" | "employees" | "invite-codes" | "projects";
 
 export function AdminDashboard({
   session,
@@ -101,7 +101,21 @@ export function AdminDashboard({
 
   return (
     <div className="min-h-screen bg-background">
-      <UserSession name={currentSession.user.name} onLogout={onLogout} />
+      <UserSession
+        name={currentSession.user.name}
+        onLogout={onLogout}
+        actions={
+          <Button
+            type="button"
+            variant={activeTab === "invite-codes" ? "default" : "ghost"}
+            size="sm"
+            onClick={() => setActiveTab("invite-codes")}
+            className="h-8"
+          >
+            Convites
+          </Button>
+        }
+      />
       <div className="mx-auto w-full max-w-6xl space-y-6 px-4 py-6">
         <AppHeader
           title="Painel Administrativo"
@@ -114,11 +128,9 @@ export function AdminDashboard({
           className="space-y-6"
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <TabsList className="grid w-full max-w-xl grid-cols-5">
+            <TabsList className="grid w-full max-w-xl grid-cols-3">
               <TabsTrigger value="overview">Visão Geral</TabsTrigger>
               <TabsTrigger value="employees">Funcionários</TabsTrigger>
-              <TabsTrigger value="projection">Projeção</TabsTrigger>
-              <TabsTrigger value="invite-codes">Convites</TabsTrigger>
               <TabsTrigger value="projects">Projetos</TabsTrigger>
             </TabsList>
 
@@ -154,14 +166,6 @@ export function AdminDashboard({
             />
           </TabsContent>
 
-          <TabsContent value="projection" className="space-y-4">
-            <AdminProjection
-              session={currentSession}
-              selectedMonth={selectedMonth}
-              requestWithRefresh={requestWithRefresh}
-            />
-          </TabsContent>
-
           <TabsContent value="invite-codes" className="space-y-4">
             <AdminInviteCodes
               session={currentSession}
@@ -172,6 +176,7 @@ export function AdminDashboard({
           <TabsContent value="projects" className="space-y-4">
             <AdminProjects
               session={currentSession}
+              selectedMonth={selectedMonth}
               requestWithRefresh={requestWithRefresh}
             />
           </TabsContent>
