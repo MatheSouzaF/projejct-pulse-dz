@@ -1,0 +1,2 @@
+-- AlterTable
+ALTER TABLE "Project" ADD COLUMN     "budgetValue" DOUBLE PRECISION NOT NULL DEFAULT 0;

@@ -30,6 +30,7 @@ model User {
   generatedCodes  InviteCode[]    @relation("GeneratedBy")
   usedInviteCode  InviteCode?     @relation("UsedCode")
   createdProjects Project[]       @relation("CreatedProjects")
+  projectMemberships ProjectMember[]
 }
 
 model InviteCode {
@@ -65,13 +66,27 @@ model Project {
   id          String     @id @default(cuid())
   name        String
   scopeHours  Float
+  budgetValue Float      @default(0)
   createdById String?
   createdAt   DateTime   @default(now())
   updatedAt   DateTime   @updatedAt
   createdBy   User?      @relation("CreatedProjects", fields: [createdById], references: [id], onDelete: SetNull)
   dayEntries  DayEntry[]
+  members     ProjectMember[]
 
   @@index([createdById])
+}
+
+model ProjectMember {
+  projectId String
+  userId    String
+  createdAt DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, userId])
+  @@index([userId])
 }
 
 model DayEntry {

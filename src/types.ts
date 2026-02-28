@@ -4,6 +4,8 @@ export type Project = {
   id: string;
   name: string;
   scopeHours: number;
+  budgetValue: number;
+  memberCount?: number;
 };
 
 export type DayEntry = {
@@ -95,6 +97,7 @@ export type ProjectBreakdown = {
   projectId: string;
   projectName: string;
   scopeHours: number;
+  budgetValue: number;
   totalHours: number;
   totalValue: number;
   employeeCount: number;

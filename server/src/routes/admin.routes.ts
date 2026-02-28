@@ -499,11 +499,27 @@ adminRoutes.delete(
 // GET /admin/projects
 adminRoutes.get("/projects", async (_request: AuthRequest, response) => {
   const projects = await prisma.project.findMany({
-    select: { id: true, name: true, scopeHours: true, createdAt: true },
+    select: {
+      id: true,
+      name: true,
+      scopeHours: true,
+      budgetValue: true,
+      createdAt: true,
+      _count: { select: { members: true } },
+    },
     orderBy: { name: "asc" },
   });
 
-  return response.status(200).json({ projects });
+  return response.status(200).json({
+    projects: projects.map((project) => ({
+      id: project.id,
+      name: project.name,
+      scopeHours: project.scopeHours,
+      budgetValue: project.budgetValue,
+      createdAt: project.createdAt,
+      memberCount: project._count.members,
+    })),
+  });
 });
 
 // GET /admin/projects/breakdown?month=YYYY-MM
@@ -522,7 +538,7 @@ adminRoutes.get("/projects/breakdown", async (request: AuthRequest, response) =>
     select: {
       workedHours: true,
       projectId: true,
-      project: { select: { id: true, name: true, scopeHours: true } },
+      project: { select: { id: true, name: true, scopeHours: true, budgetValue: true } },
       monthlyRecord: {
         select: {
           salary: true,
@@ -538,6 +554,7 @@ adminRoutes.get("/projects/breakdown", async (request: AuthRequest, response) =>
       projectId: string;
       projectName: string;
       scopeHours: number;
+      budgetValue: number;
       totalHours: number;
       totalValue: number;
       employeeMap: Map<string, { id: string; name: string; hours: number; value: number }>;
@@ -554,6 +571,7 @@ adminRoutes.get("/projects/breakdown", async (request: AuthRequest, response) =>
         projectId: entry.projectId,
         projectName: entry.project.name,
         scopeHours: entry.project.scopeHours,
+        budgetValue: entry.project.budgetValue,
         totalHours: 0,
         totalValue: 0,
         employeeMap: new Map(),
@@ -582,6 +600,7 @@ adminRoutes.get("/projects/breakdown", async (request: AuthRequest, response) =>
     projectId: proj.projectId,
     projectName: proj.projectName,
     scopeHours: proj.scopeHours,
+    budgetValue: proj.budgetValue,
     totalHours: Math.round(proj.totalHours * 100) / 100,
     totalValue: Math.round(proj.totalValue * 100) / 100,
     employeeCount: proj.employeeMap.size,
@@ -607,6 +626,8 @@ adminRoutes.post("/projects", async (request: AuthRequest, response) => {
   const bodySchema = z.object({
     name: z.string().trim().min(1),
     scopeHours: z.number().positive(),
+    budgetValue: z.number().min(0).default(0),
+    memberIds: z.array(z.string().trim().min(1)).default([]),
   });
 
   const parsed = bodySchema.safeParse(request.body);
@@ -615,14 +636,70 @@ adminRoutes.post("/projects", async (request: AuthRequest, response) => {
     return response.status(400).json({ message: parsed.error.flatten() });
   }
 
-  const { name, scopeHours } = parsed.data;
+  const { name, scopeHours, budgetValue, memberIds } = parsed.data;
+
+  const uniqueMemberIds = Array.from(new Set(memberIds));
 
   const project = await prisma.project.create({
-    data: { name, scopeHours, createdById: adminId },
+    data: {
+      name,
+      scopeHours,
+      budgetValue,
+      createdById: adminId,
+      members: {
+        createMany: {
+          data: uniqueMemberIds.map((userId) => ({ userId })),
+          skipDuplicates: true,
+        },
+      },
+    },
+    select: { id: true, name: true, scopeHours: true, budgetValue: true },
   });
 
-  return response.status(201).json({ project });
+  return response.status(201).json({
+    project: {
+      ...project,
+      memberCount: uniqueMemberIds.length,
+    },
+  });
 });
+
+// PATCH /admin/projects/:projectId
+adminRoutes.patch(
+  "/projects/:projectId",
+  async (request: AuthRequest, response) => {
+    const { projectId } = request.params;
+
+    const bodySchema = z.object({
+      name: z.string().trim().min(1).optional(),
+      scopeHours: z.number().positive().optional(),
+      budgetValue: z.number().min(0).optional(),
+    });
+
+    const parsed = bodySchema.safeParse(request.body);
+
+    if (!parsed.success) {
+      return response.status(400).json({ message: parsed.error.flatten() });
+    }
+
+    const project = await prisma.project.findUnique({
+      where: { id: projectId },
+      select: { id: true },
+    });
+
+    if (!project) {
+      return response.status(404).json({ message: "Projeto não encontrado." });
+    }
+
+    const updated = await prisma.project.update({
+      where: { id: projectId },
+      data: parsed.data,
+      select: { id: true, name: true, scopeHours: true, budgetValue: true },
+    });
+
+    return response.status(200).json({ project: updated });
+  },
+);
 
 // DELETE /admin/projects/:projectId
 adminRoutes.delete(
@@ -644,6 +721,97 @@ adminRoutes.delete(
     return response
       .status(200)
       .json({ message: "Projeto removido com sucesso." });
+  },
+);
+
+// GET /admin/projects/:projectId/members
+adminRoutes.get(
+  "/projects/:projectId/members",
+  async (request: AuthRequest, response) => {
+    const { projectId } = request.params;
+
+    const project = await prisma.project.findUnique({
+      where: { id: projectId },
+      select: { id: true },
+    });
+
+    if (!project) {
+      return response.status(404).json({ message: "Projeto não encontrado." });
+    }
+
+    const members = await prisma.projectMember.findMany({
+      where: { projectId },
+      select: { user: { select: { id: true, name: true } } },
+      orderBy: { user: { name: "asc" } },
+    });
+
+    return response
+      .status(200)
+      .json({ members: members.map((m) => m.user) });
+  },
+);
+
+// PUT /admin/projects/:projectId/members
+adminRoutes.put(
+  "/projects/:projectId/members",
+  async (request: AuthRequest, response) => {
+    const { projectId } = request.params;
+
+    const project = await prisma.project.findUnique({
+      where: { id: projectId },
+      select: { id: true },
+    });
+
+    if (!project) {
+      return response.status(404).json({ message: "Projeto não encontrado." });
+    }
+
+    const bodySchema = z.object({
+      memberIds: z.array(z.string().trim().min(1)).default([]),
+    });
+
+    const parsed = bodySchema.safeParse(request.body);
+
+    if (!parsed.success) {
+      return response.status(400).json({ message: parsed.error.flatten() });
+    }
+
+    const uniqueMemberIds = Array.from(new Set(parsed.data.memberIds));
+
+    await prisma.$transaction(async (tx) => {
+      await tx.projectMember.deleteMany({ where: { projectId } });
+      if (uniqueMemberIds.length > 0) {
+        await tx.projectMember.createMany({
+          data: uniqueMemberIds.map((userId) => ({ projectId, userId })),
+          skipDuplicates: true,
+        });
+      }
+    });
+
+    return response.status(200).json({ message: "Membros atualizados." });
+  },
+);
+
+// DELETE /admin/projects/:projectId/members/:userId
+adminRoutes.delete(
+  "/projects/:projectId/members/:userId",
+  async (request: AuthRequest, response) => {
+    const { projectId, userId } = request.params;
+
+    const project = await prisma.project.findUnique({
+      where: { id: projectId },
+      select: { id: true },
+    });
+
+    if (!project) {
+      return response.status(404).json({ message: "Projeto não encontrado." });
+    }
+
+    await prisma.projectMember.deleteMany({
+      where: { projectId, userId },
+    });
+
+    return response.status(200).json({ message: "Membro removido." });
   },
 );
 

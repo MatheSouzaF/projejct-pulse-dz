@@ -6,10 +6,9 @@ import { AdminEmployeeView } from "./AdminEmployeeView";
 import { AdminInviteCodes } from "./AdminInviteCodes";
 import { AdminProjects } from "./AdminProjects";
 import { AppHeader } from "../AppHeader";
+import { MonthPicker } from "../MonthPicker";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { UserSession } from "../UserSession";
 import type { AuthUser } from "../../types";
 
@@ -135,16 +134,8 @@ export function AdminDashboard({
             </TabsList>
 
             <div className="flex items-center gap-2">
-              <Label htmlFor="admin-month" className="text-sm whitespace-nowrap">
-                Mês de referência
-              </Label>
-              <Input
-                id="admin-month"
-                type="month"
-                value={selectedMonth}
-                onChange={(e) => setSelectedMonth(e.target.value)}
-                className="w-auto"
-              />
+              <span className="text-sm whitespace-nowrap">Mês de referência</span>
+              <MonthPicker value={selectedMonth} onChange={setSelectedMonth} />
             </div>
           </div>
 

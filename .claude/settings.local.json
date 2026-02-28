@@ -13,7 +13,8 @@
       "Read(//c/Users/mathe/AppData/**)",
       "Bash(ls:*)",
       "WebFetch(domain:ui.shadcn.com)",
-      "Bash(npm install:*)"
+      "Bash(npm install:*)",
+      "Bash(npx prisma generate)"
     ]
   }
 }

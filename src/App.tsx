@@ -3,6 +3,7 @@ import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { Download } from "lucide-react";
 import { AppHeader } from "./components/AppHeader";
+import { MonthPicker } from "./components/MonthPicker";
 import { AuthPanel } from "./components/AuthPanel";
 import {
   createDefaultModels,
@@ -12,7 +13,6 @@ import {
 } from "./components/CalculationSettings";
 import { DaysList } from "./components/DaysList";
 import { Summary } from "./components/Summary";
-import { StatisticsPanel } from "./components/StatisticsPanel";
 import { UserSession } from "./components/UserSession";
 import { SetupPanel } from "./components/SetupPanel";
 import { AdminDashboard } from "./components/admin/AdminDashboard";
@@ -20,7 +20,6 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ApiError, apiRequest, refreshSession } from "./services/api";
 import type {
@@ -70,7 +69,7 @@ type HoursResponse = {
   }>;
 };
 
-type AppTab = "days" | "stats";
+type AppTab = "days";
 
 type AppView =
   | { kind: "loading" }
@@ -350,7 +349,7 @@ function App() {
   const [isSyncReady, setIsSyncReady] = useState(false);
   const [salary, setSalary] = useState<Salary>(() => loadInitialState().salary);
   const [days, setDays] = useState<DayEntry[]>(() => loadInitialState().days);
-  const [activeTab, setActiveTab] = useState<AppTab>("days");
+  const [activeTab] = useState<AppTab>("days");
   const [selectedMonth, setSelectedMonth] = useState<string>(() =>
     loadSelectedMonth(),
   );
@@ -585,63 +584,6 @@ function App() {
     };
   }, [days, salary, calculationModels]);
 
-  const dayHoursChart = useMemo(() => {
-    const dateTotals = new Map<string, number>();
-
-    days.forEach((day) => {
-      if (!day.date || !day.startTime || !day.endTime) {
-        return;
-      }
-
-      const workedHours = calculateWorkedHours(day.startTime, day.endTime);
-
-      if (workedHours <= 0) {
-        return;
-      }
-
-      dateTotals.set(day.date, (dateTotals.get(day.date) ?? 0) + workedHours);
-    });
-
-    return Array.from(dateTotals.entries())
-      .sort(([dateA], [dateB]) => dateA.localeCompare(dateB))
-      .map(([label, hours]) => ({ label, hours }));
-  }, [days]);
-
-  const averageDailyHours = useMemo(() => {
-    if (dayHoursChart.length === 0) {
-      return 0;
-    }
-
-    const totalHours = dayHoursChart.reduce(
-      (accumulator, dayItem) => accumulator + dayItem.hours,
-      0,
-    );
-
-    return totalHours / dayHoursChart.length;
-  }, [dayHoursChart]);
-
-  const projectHoursChart = useMemo(() => {
-    const map = new Map<string, number>();
-
-    days.forEach((day) => {
-      if (!day.startTime || !day.endTime) {
-        return;
-      }
-
-      const workedHours = calculateWorkedHours(day.startTime, day.endTime);
-
-      if (workedHours <= 0) {
-        return;
-      }
-
-      const label = day.projectName || "Sem projeto";
-      map.set(label, (map.get(label) ?? 0) + workedHours);
-    });
-
-    return Array.from(map.entries())
-      .sort((a, b) => b[1] - a[1])
-      .map(([label, hours]) => ({ label, hours }));
-  }, [days]);
 
   const projectSummary = useMemo<ProjectSummaryItem[]>(() => {
     const projectMap = new Map<string, { hours: number; totalValue: number }>();
@@ -684,82 +626,6 @@ function App() {
       }));
   }, [days, salary, calculationModels]);
 
-  const monthProjection = useMemo(() => {
-    const currentMonth = getCurrentMonth();
-
-    if (selectedMonth !== currentMonth) {
-      return null;
-    }
-
-    const today = new Date();
-    const currentDay = today.getDate();
-    const daysInMonth = new Date(
-      today.getFullYear(),
-      today.getMonth() + 1,
-      0,
-    ).getDate();
-
-    if (currentDay >= daysInMonth || totals.totalHours <= 0) {
-      return null;
-    }
-
-    return {
-      currentDay,
-      daysInMonth,
-      totalHoursRecorded: totals.totalHours,
-      projectedHours: (totals.totalHours / currentDay) * daysInMonth,
-    };
-  }, [selectedMonth, totals.totalHours]);
-
-  const projectProjections = useMemo(() => {
-    const projectsWithScope = projects.filter((p) => p.scopeHours > 0);
-
-    if (projectsWithScope.length === 0) return [];
-
-    const statsById = new Map<string, { hours: number; days: Set<string> }>();
-
-    days.forEach((day) => {
-      if (!day.date || !day.startTime || !day.endTime || !day.projectId) return;
-
-      const workedHours = calculateWorkedHours(day.startTime, day.endTime);
-
-      if (workedHours <= 0) return;
-
-      const current = statsById.get(day.projectId) ?? {
-        hours: 0,
-        days: new Set<string>(),
-      };
-
-      current.hours += workedHours;
-      current.days.add(day.date);
-      statsById.set(day.projectId, current);
-    });
-
-    return projectsWithScope.map((project) => {
-      const stats = statsById.get(project.id);
-      const hoursWorked = stats?.hours ?? 0;
-      const workingDays = stats?.days.size ?? 0;
-      const dailyAverage = workingDays > 0 ? hoursWorked / workingDays : 0;
-      const hoursRemaining = Math.max(0, project.scopeHours - hoursWorked);
-      const estimatedDaysToComplete =
-        dailyAverage > 0 ? hoursRemaining / dailyAverage : null;
-      const estimatedMonthsToComplete =
-        estimatedDaysToComplete !== null && workingDays > 0
-          ? estimatedDaysToComplete / workingDays
-          : null;
-
-      return {
-        projectName: project.name,
-        scopeHours: project.scopeHours,
-        hoursWorked,
-        hoursRemaining,
-        dailyAverage,
-        workingDays,
-        estimatedDaysToComplete,
-        estimatedMonthsToComplete,
-      };
-    });
-  }, [projects, days]);
 
   const dayValuesById = useMemo<Record<string, number>>(() => {
     const modelMap = new Map(
@@ -793,73 +659,6 @@ function App() {
       }
 
       return currentDays.filter((day) => day.id !== id);
-    });
-  };
-
-  const handleAddModel = () => {
-    setCalculationModels((current) => [
-      ...current,
-      {
-        id: generateId(),
-        name: `Modelo ${current.length + 1}`,
-        multiplier: 1.5,
-      },
-    ]);
-  };
-
-  const handleUpdateModel = (
-    id: string,
-    field: "name" | "multiplier",
-    value: string,
-  ) => {
-    setCalculationModels((current) =>
-      current.map((model) => {
-        if (model.id !== id) {
-          return model;
-        }
-
-        if (id === STANDARD_MODEL_ID) {
-          return {
-            ...model,
-            name: STANDARD_MODEL_NAME,
-            multiplier: STANDARD_MODEL_MULTIPLIER,
-          };
-        }
-
-        if (field === "name") {
-          return { ...model, name: value };
-        }
-
-        return {
-          ...model,
-          multiplier: Number(value) > 0 ? Number(value) : model.multiplier,
-        };
-      }),
-    );
-  };
-
-  const handleRemoveModel = (id: string) => {
-    if (id === STANDARD_MODEL_ID) {
-      return;
-    }
-
-    setCalculationModels((current) => {
-      if (current.length <= 1) {
-        return current;
-      }
-
-      const fallbackModelId =
-        current.find((model) => model.id !== id)?.id ?? "";
-
-      setDays((currentDays) =>
-        currentDays.map((day) =>
-          day.calculationModelId === id
-            ? { ...day, calculationModelId: fallbackModelId }
-            : day,
-        ),
-      );
-
-      return current.filter((model) => model.id !== id);
     });
   };
 
@@ -1056,28 +855,15 @@ function App() {
           </p>
         ) : null}
 
-        <Tabs
-          value={activeTab}
-          onValueChange={(value) => setActiveTab(value as AppTab)}
-          className="space-y-6"
-        >
+        <Tabs value={activeTab} className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <TabsList className="grid w-full max-w-xs grid-cols-2">
+            <TabsList className="grid w-full max-w-[10rem] grid-cols-1">
               <TabsTrigger value="days">Calcule</TabsTrigger>
-              <TabsTrigger value="stats">Estatísticas</TabsTrigger>
             </TabsList>
 
             <div className="flex items-center gap-2">
-              <Label htmlFor="month" className="text-sm whitespace-nowrap">
-                Mês de referência
-              </Label>
-              <Input
-                id="month"
-                type="month"
-                value={selectedMonth}
-                onChange={(event) => setSelectedMonth(event.target.value)}
-                className="w-auto"
-              />
+              <span className="text-sm whitespace-nowrap">Mês de referência</span>
+              <MonthPicker value={selectedMonth} onChange={setSelectedMonth} />
             </div>
           </div>
 
@@ -1138,18 +924,6 @@ function App() {
             />
           </TabsContent>
 
-          <TabsContent value="stats" className="space-y-4">
-            <StatisticsPanel
-              dayHours={dayHoursChart}
-              projectHours={projectHoursChart}
-              projectSummary={projectSummary}
-              averageDailyHours={averageDailyHours}
-              workedDaysCount={dayHoursChart.length}
-              showValues={false}
-              monthProjection={monthProjection}
-              projectProjections={projectProjections}
-            />
-          </TabsContent>
         </Tabs>
       </div>
     </div>

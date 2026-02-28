@@ -99,6 +99,11 @@ hoursRoutes.get(
     }
 
     const projects = await prisma.project.findMany({
+      where: {
+        members: {
+          some: { userId },
+        },
+      },
       orderBy: { name: "asc" },
       select: { id: true, name: true, scopeHours: true },
     });
